@@ -1,14 +1,16 @@
-# SCVoice 1.5
+# SCVoice 1.5-vanacore (VanaCore / Japanese client edition)
+
+This is a separate edition for VanaCore and Japanese clients, kept on the `vanacore` branch. It does not replace the standard SCVoice release. For the standard version, use the [latest release](https://github.com/OpMoonRise2/SCVoice/releases/latest) and the `main` branch.
 
 ## Download
 
-**[Download SCVoice-1.5-addon.zip from GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest).** GitHub is the only download location for the addon. The release ZIP contains the addon code and documentation only, no audio.
+**[Download SCVoice-1.5-vanacore-addon.zip from the 1.5-vanacore release](https://github.com/OpMoonRise2/SCVoice/releases/tag/v1.5-vanacore).** GitHub is the only download location for the addon. The release ZIP contains the addon code and documentation only, no audio.
 
 The voice recordings are optional and separate. The [SCVoice Sound Pack on Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/40) contains audio only, with no addon code. You may instead supply your own recordings using the filenames below. Missing recordings cannot play.
 
 Skillchain and Magic Burst voice callouts for Ashita v4, with selectable frequency, scope filters, volume control and in-menu previews.
 
-## New in 1.5
+## New in this edition (1.5-vanacore)
 
 Thanks to Shomachan for the report.
 
@@ -44,7 +46,7 @@ Requires Ashita v4 on Windows. The addon uses Ashita's bundled common, chat, FFI
 
 ### Standard Ashita
 
-1. Download `SCVoice-1.5-addon.zip` from [GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest) and extract it into your Ashita folder. It creates `addons\scvoice\`.
+1. Download `SCVoice-1.5-vanacore-addon.zip` from the [1.5-vanacore release](https://github.com/OpMoonRise2/SCVoice/releases/tag/v1.5-vanacore) and extract it into your Ashita folder. It creates `addons\scvoice\`.
 2. Optional: extract the SCVoice Sound Pack from Nexus Mods so the 37 MP3 recordings end up in `addons\scvoice\sounds\`. You can supply your own recordings there instead.
 3. Run `/addon load scvoice`. Open the settings window with `/sc` or `/scvoice`.
 4. Choose your volume, preset and callout scope, then click **Save Settings**.
@@ -53,7 +55,7 @@ Requires Ashita v4 on Windows. The addon uses Ashita's bundled common, chat, FFI
 
 VanaCore keeps Ashita addons in `<VanaCore>\addons\ashita\`.
 
-1. Download `SCVoice-1.5-addon.zip` and open it. Copy the `addons\scvoice\` folder from the ZIP to `<VanaCore>\addons\ashita\scvoice\`.
+1. Download `SCVoice-1.5-vanacore-addon.zip` and open it. Copy the `addons\scvoice\` folder from the ZIP to `<VanaCore>\addons\ashita\scvoice\`.
 2. Optional: put the Nexus sound pack MP3s in `<VanaCore>\addons\ashita\scvoice\sounds\`.
 3. Run `/addon load scvoice`, then `/sc`.
 

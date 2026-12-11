@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.5 — 2026-12-10
+## 1.5-vanacore — 2026-12-10
+
+Separate edition for VanaCore and Japanese clients, on the `vanacore` branch. The standard release on `main` is unchanged.
 
 Reported by Shomachan (CatsEyeXI, Japanese client): SCVoice "doesn't work properly."
 

@@ -1,5 +1,5 @@
 --[[
-* SCVoice 1.5  (any install folder, text size, 2026-12-10)
+* SCVoice 1.5-vanacore  (VanaCore / Japanese client edition, 2026-12-10)
 * Skillchain and Magic Burst voice callouts for Ashita v4.
 * Public source snapshot; recordings are distributed separately.
 *   1.1 changes:
@@ -33,7 +33,7 @@
 --]]
 addon.name      = 'SCVoice';
 addon.author    = 'MoonRise (Eldorin)';
-addon.version   = '1.5';
+addon.version   = '1.5-vanacore';
 addon.desc      = 'Skillchain Voice Callouts /sc or /scvoice for gui';
 addon.link      = '';
 
