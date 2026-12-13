@@ -1,5 +1,5 @@
 --[[
-* SCVoice 1.4  (GUI and callout controls, 2026-10-18)
+* SCVoice 1.5-vanacore  (VanaCore / Japanese client edition, 2026-12-10)
 * Skillchain and Magic Burst voice callouts for Ashita v4.
 * Public source snapshot; recordings are distributed separately.
 *   1.1 changes:
@@ -22,12 +22,18 @@
 *   1.4 changes:
 *     - Resizable BeastVoice-style GUI with separate setup, callouts and audition pages.
 *     - Saved switches for 16 skillchains, Magic Burst and Cosmic Elucidation.
+*   1.5 changes:
+*     - Sounds are found through addon.path, so the addon works in any folder,
+*       including addons\ashita\scvoice\.
+*     - A clip that MCI cannot open no longer ducks ZoneMusic, and the failure
+*       is reported once in chat.
+*     - Text size setting (80-200%, saved per character) and /sc textsize.
 * Original author (1.0): MoonRise (Eldorin). All original functionality and
 * the 1.0 author credit below are retained.
 --]]
 addon.name      = 'SCVoice';
 addon.author    = 'MoonRise (Eldorin)';
-addon.version   = '1.4';
+addon.version   = '1.5-vanacore';
 addon.desc      = 'Skillchain Voice Callouts /sc or /scvoice for gui';
 addon.link      = '';
 
@@ -52,7 +58,21 @@ local function normalize_callouts(values)
     return values;
 end
 
+-- Per-callout voice language. 'default' follows Display names (Auto / English /
+-- Japanese); 'english' or 'japanese' pins that callout to one recording set.
+local VOICE_CHOICES = { 'default', 'english', 'japanese' };
+local VOICE_TITLES = { 'Default', 'English', 'Japanese' };
+local function normalize_voices(values)
+    if type(values) ~= 'table' then values = {}; end
+    for _, name in ipairs(sc_callout_names) do
+        local v = values[name];
+        if v ~= 'default' and v ~= 'english' and v ~= 'japanese' then values[name] = 'default'; end
+    end
+    return values;
+end
+
 local default_settings = T{
+    display_names = 'auto',
     enabled = true,
     volume = 500,
     -- Voice Preset: 0=Muted, 1=Occasional(0.1x), 2=Balanced(0.5x), 3=Spammy(1.0x)
@@ -60,7 +80,12 @@ local default_settings = T{
     -- Callout Scope: 0=Everyone (any nearby actor, legacy), 1=Party/Alliance, 2=Self only
     scope = 0,
     callouts = normalize_callouts({}),
+    voices = normalize_voices({}),
+    -- Window text size in percent. General page or /sc textsize.
+    ui_scale = 100,
 };
+
+local UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 80, 200, 10;
 
 -- Clamp/coerce a persisted value to sane bounds (guards against hand-edited JSON).
 local function clamp_num(v, lo, hi, fallback)
@@ -82,6 +107,8 @@ local function normalize_settings(s)
     s.voice_preset = math.floor(clamp_num(s.voice_preset, 0, 3, default_settings.voice_preset));
     s.scope        = math.floor(clamp_num(s.scope, 0, 2, default_settings.scope));
     s.callouts = normalize_callouts(s.callouts);
+    s.voices = normalize_voices(s.voices);
+    s.ui_scale     = math.floor(clamp_num(s.ui_scale, UI_SCALE_MIN, UI_SCALE_MAX, default_settings.ui_scale));
     return s;
 end
 
@@ -131,6 +158,16 @@ local function save_settings()
     print(chat.header('SCVoice'):append(chat.message('Settings saved!')));
 end
 
+-- Set the window text size (percent), clamp it, and save it for this
+-- character right away, like ZoneMusic does.
+local function set_ui_scale(percent)
+    local v = math.floor((tonumber(percent) or 100) + 0.5);
+    v = math.max(UI_SCALE_MIN, math.min(UI_SCALE_MAX, v));
+    sc_settings.ui_scale = v;
+    pcall(settings.save);
+    return v;
+end
+
 ffi.cdef[[
     uint32_t mciSendStringA(const char* lpstrCommand, char* lpstrReturnString, uint32_t uReturnLength, void* hwndCallback);
 ]]
@@ -147,6 +184,75 @@ local function signal_duck(duration)
             f:close();
         end
     end);
+end
+
+-- The sounds folder, found through addon.path so it works wherever the addon
+-- lives (addons\scvoice\, addons\ashita\scvoice\ or a renamed folder). Falls
+-- back to the standard location if addon.path is missing or holds no clips.
+local SOUND_PROBES = { 'sc_light1.mp3', 'sc_fusion1.mp3', 'magic_burst.mp3', 'magic_burst1.mp3' };
+local sounds_dir_cache = nil;
+local function sounds_dir()
+    if sounds_dir_cache ~= nil then return sounds_dir_cache; end
+    local standard = AshitaCore:GetInstallPath() .. 'addons\\scvoice\\sounds\\';
+    if addon ~= nil and type(addon.path) == 'string' and addon.path ~= '' then
+        -- Accept either the folder or the script's own path.
+        local base = addon.path:gsub('/', '\\'):gsub('[^\\]+%.lua$', ''):gsub('\\+$', '');
+        local candidate = (base .. '\\sounds\\'):gsub('\\+', '\\');
+        for _, name in ipairs(SOUND_PROBES) do
+            local f = io.open(candidate .. name, 'rb');
+            if f then
+                f:close();
+                sounds_dir_cache = candidate;
+                return candidate;
+            end
+        end
+    end
+    -- Not cached, so sounds installed later are still found.
+    return standard;
+end
+
+-- Voice language. English recordings live in sounds\, Japanese in sounds\jp\.
+-- A Japanese clip that is missing falls back to the English one.
+local voice_auto_japanese = function() return false; end -- set once names exists
+local function voice_is_japanese(callout)
+    local v = sc_settings.voices and sc_settings.voices[callout];
+    if v == 'japanese' then return true; end
+    if v == 'english' then return false; end
+    return voice_auto_japanese() == true;
+end
+local function voice_file_exists(p)
+    local f = io.open(p, 'rb');
+    if not f then return false; end
+    f:close();
+    return true;
+end
+local function voice_path(callout, filename)
+    if voice_is_japanese(callout) then
+        local jp = sounds_dir() .. 'jp\\' .. filename;
+        if voice_file_exists(jp) then return jp; end
+    end
+    return sounds_dir() .. filename;
+end
+-- Counts numbered takes <prefix>1.mp3, <prefix>2.mp3, ... in the callout's
+-- voice folder, falling back to the English folder when it has none.
+local function voice_variant_count(callout, prefix)
+    local dirs = {};
+    if voice_is_japanese(callout) then dirs[#dirs + 1] = sounds_dir() .. 'jp\\'; end
+    dirs[#dirs + 1] = sounds_dir();
+    for _, dir in ipairs(dirs) do
+        local n = 0;
+        while voice_file_exists(string.format('%s%s%d.mp3', dir, prefix, n + 1)) do n = n + 1; end
+        if n > 0 then return n; end
+    end
+    return 0;
+end
+local function voice_choice_index(callout)
+    local v = sc_settings.voices and sc_settings.voices[callout];
+    return v == 'japanese' and 3 or v == 'english' and 2 or 1;
+end
+local function SetCalloutVoice(callout, choice)
+    if type(sc_settings.voices) ~= 'table' then sc_settings.voices = normalize_voices({}); end
+    sc_settings.voices[callout] = choice;
 end
 
 -- Cache of measured clip durations (seconds) per file path.
@@ -253,16 +359,32 @@ local function SetCalloutEnabled(name, enabled)
     StopDisabledCallouts();
 end
 
+-- Paths whose MCI open already failed, so the chat warning shows once.
+local mci_failed = {};
+
+-- Returns true only when MCI opened and started the clip. Callers duck
+-- ZoneMusic on true, so a clip that cannot play never ducks the music.
 local function mci_play(path, alias)
     local f = io.open(path, 'r');
     if not f then return false; end
     io.close(f);
     winmm.mciSendStringA('close ' .. alias, nil, 0, nil);
     local open_cmd = string.format('open "%s" type mpegvideo alias %s', path, alias);
-    winmm.mciSendStringA(open_cmd, nil, 0, nil);
-    local vol = sc_settings.volume or 500;
-    winmm.mciSendStringA(string.format('setaudio %s volume to %d', alias, vol), nil, 0, nil);
-    winmm.mciSendStringA('play ' .. alias, nil, 0, nil);
+    local err = winmm.mciSendStringA(open_cmd, nil, 0, nil);
+    if err == 0 then
+        local vol = sc_settings.volume or 500;
+        winmm.mciSendStringA(string.format('setaudio %s volume to %d', alias, vol), nil, 0, nil);
+        err = winmm.mciSendStringA('play ' .. alias, nil, 0, nil);
+        if err ~= 0 then winmm.mciSendStringA('close ' .. alias, nil, 0, nil); end
+    end
+    if err ~= 0 then
+        if not mci_failed[path] then
+            mci_failed[path] = true;
+            print(chat.header('SCVoice'):append(chat.error(string.format(
+                'Could not play %s (MCI error %d).', path, tonumber(err) or -1))));
+        end
+        return false;
+    end
     return true;
 end
 
@@ -298,7 +420,8 @@ local SC_INDEX_TO_NAME = {
 -- Per-skillchain config: variant count + duck duration (s) fallback.
 -- Files are named sc_<lowercase name><n>.mp3 (n = 1..count), e.g. sc_light1.mp3, sc_light2.mp3.
 -- One variant is chosen at random per trigger. Lead-in spacing is baked into the source audio.
--- To add a 3rd variant for a chain: drop sc_<name>3.mp3 in sounds\ and bump its count to 3.
+-- Takes are auto-detected: drop sc_<name>3.mp3, 4.mp3, ... in sounds\ (or sounds\jp\).
+-- count below is only a fallback if no numbered files are found.
 local SC_DATA = {
     -- Tier 1
     ['Liquefaction']  = { count=2, duck=2.0 },
@@ -320,9 +443,9 @@ local SC_DATA = {
     ['Radiance']      = { count=2, duck=3.0 },
     ['Umbra']         = { count=2, duck=3.0 },
 };
--- Note: Cosmic Elucidation (Tenzen, NPC-only) is NOT in this table. It is a single
--- unique line played via play_single('sc_cosmic_elucidation.mp3') from the msg-302
--- branch below, mirroring magic_burst.mp3.
+-- Note: Cosmic Elucidation (Tenzen, NPC-only) is NOT in this table. It is played
+-- via play_cosmic() from the msg-302 branch below, which picks a random numbered
+-- take sc_cosmic_elucidation1.mp3, 2.mp3, ... (falls back to sc_cosmic_elucidation.mp3).
 
 -- Build the clip filename for a given skillchain + variant index.
 local function sc_filename(sc_name, n)
@@ -332,15 +455,21 @@ end
 
 -- Picks a random variant for the skillchain and plays it immediately.
 -- Interrupts any SC currently playing.
+local last_sc_take = {};
 local function play_sc_variant(sc_name)
     if not sc_config.enabled[1] or not IsCalloutEnabled(sc_name) then return; end
     local d = SC_DATA[sc_name];
     if not d then return; end
 
-    local count = d.count or 1;
+    -- Auto-detect numbered takes sc_<name>1.mp3, 2.mp3, ... in the voice's folder
+    -- (sounds\jp\ for Japanese, else sounds\). Falls back to SC_DATA count.
+    local count = voice_variant_count(sc_name, 'sc_' .. (sc_name:lower():gsub(' ', '_')));
+    if count < 1 then count = d.count or 1; end
     local n = (count > 1) and math.random(1, count) or 1;
-    local root = string.format('%saddons\\scvoice\\sounds\\', AshitaCore:GetInstallPath());
-    local path = root .. sc_filename(sc_name, n);
+    if count > 1 and n == (last_sc_take[sc_name] or 0) then n = (n % count) + 1; end
+    last_sc_take[sc_name] = n;
+    local path = voice_path(sc_name, sc_filename(sc_name, n));
+
 
     -- Interrupt whatever SC is currently playing
     stop_alias(active_sc_alias);
@@ -364,21 +493,13 @@ end
 local function play_single(filename, duck_duration)
     if not sc_config.enabled[1] then return; end
     local callout = filename:match('^magic_burst') and 'Magic Burst'
-                 or (filename == 'sc_cosmic_elucidation.mp3' and 'Cosmic Elucidation' or nil);
+                 or (filename:match('^sc_cosmic_elucidation') and 'Cosmic Elucidation' or nil);
     if not IsCalloutEnabled(callout) then return; end
-    local path = string.format('%saddons\\scvoice\\sounds\\%s', AshitaCore:GetInstallPath(), filename);
-    local f = io.open(path, 'r');
-    if not f then return; end
-    io.close(f);
+    local path = voice_path(callout, filename);
     local alias = 'scv_sfx_' .. sound_pool_index;
     sound_pool_index = sound_pool_index + 1;
     if sound_pool_index > MAX_POLYPHONY then sound_pool_index = 1; end
-    winmm.mciSendStringA('close ' .. alias, nil, 0, nil);
-    local open_cmd = string.format('open "%s" type mpegvideo alias %s', path, alias);
-    winmm.mciSendStringA(open_cmd, nil, 0, nil);
-    local vol = sc_settings.volume or 500;
-    winmm.mciSendStringA(string.format('setaudio %s volume to %d', alias, vol), nil, 0, nil);
-    winmm.mciSendStringA('play ' .. alias, nil, 0, nil);
+    if not mci_play(path, alias) then return; end
     sound_slot_owners[alias] = callout;
     -- Duck for the measured length of this clip (fallback: the passed duration).
     signal_duck(media_duration(path) or (duck_duration or 2.5));
@@ -390,27 +511,47 @@ end
 -- into sounds\ (no code/config change needed). Falls back to the legacy single
 -- magic_burst.mp3 when no numbered variants exist.
 local function magic_burst_variant_count()
-    local n = 1;
-    while true do
-        local p = string.format('%saddons\\scvoice\\sounds\\magic_burst%d.mp3', AshitaCore:GetInstallPath(), n);
-        local f = io.open(p, 'r');
-        if not f then break; end
-        io.close(f);
-        n = n + 1;
-    end
-    return n - 1;
+    return voice_variant_count('Magic Burst', 'magic_burst');
 end
 
+local last_magic_burst_take = 0;
 local function play_magic_burst()
     if not sc_config.enabled[1] then return; end
     local count = magic_burst_variant_count();
     local filename;
     if count > 0 then
-        filename = string.format('magic_burst%d.mp3', math.random(1, count));
+        local n = math.random(1, count);
+        if count > 1 and n == last_magic_burst_take then n = (n % count) + 1; end
+        last_magic_burst_take = n;
+        filename = string.format('magic_burst%d.mp3', n);
     else
         filename = 'magic_burst.mp3'; -- legacy single-file behaviour
     end
     play_single(filename, 2.5);
+end
+
+-- Cosmic Elucidation variant support, same scheme as Magic Burst: numbered takes
+-- sc_cosmic_elucidation1.mp3, sc_cosmic_elucidation2.mp3, ... are auto-detected at
+-- trigger time and one is picked at random, never the same take twice in a row.
+-- Falls back to the legacy single sc_cosmic_elucidation.mp3 when none exist.
+local function cosmic_variant_count()
+    return voice_variant_count('Cosmic Elucidation', 'sc_cosmic_elucidation');
+end
+
+local last_cosmic_take = 0;
+local function play_cosmic()
+    if not sc_config.enabled[1] then return; end
+    local count = cosmic_variant_count();
+    local filename;
+    if count > 0 then
+        local n = math.random(1, count);
+        if count > 1 and n == last_cosmic_take then n = (n % count) + 1; end
+        last_cosmic_take = n;
+        filename = string.format('sc_cosmic_elucidation%d.mp3', n);
+    else
+        filename = 'sc_cosmic_elucidation.mp3'; -- legacy single-file behaviour
+    end
+    play_single(filename, 3.5);
 end
 
 -- ============================================================
@@ -526,7 +667,7 @@ ashita.events.register('packet_in', 'scvoice_packet', function(e)
     -- scope and this is a rare, unique event line.
     if msg_id == 302 then
         if IsCalloutEnabled('Cosmic Elucidation') and sc_should_play() then
-            play_single('sc_cosmic_elucidation.mp3', 3.5);
+            play_cosmic();
         end
         return;
     end
@@ -558,170 +699,230 @@ ashita.events.register('packet_in', 'scvoice_packet', function(e)
 end);
 
 -- ============================================================
--- GUI TICKER (d3d_present)
+-- GUI (d3d_present)
 -- ============================================================
--- A resizable voice-control window shared visually with BeastVoice.
+-- The window itself is voice_ui.lua, the voice addons' shared window in
+-- ZoneMusic's look. This file only supplies the pages and the settings.
+-- Localized display names only. Playback and configuration use the original keys.
+local names = { labels = {
+    ['Compression'] = '収縮',
+    ['Cosmic Elucidation'] = 'コズミックエルシデーション',
+    ['Darkness'] = '闇',
+    ['Detonation'] = '炸裂',
+    ['Distortion'] = '湾曲',
+    ['Fragmentation'] = '分解',
+    ['Fusion'] = '核熱',
+    ['Gravitation'] = '重力',
+    ['Impaction'] = '衝撃',
+    ['Induration'] = '硬化',
+    ['Light'] = '光',
+    ['Liquefaction'] = '溶解',
+    ['Magic Burst'] = 'マジックバースト',
+    ['Radiance'] = '極光',
+    ['Reverberation'] = '振動',
+    ['Scission'] = '切断',
+    ['Transfixion'] = '貫通',
+    ['Umbra'] = '黒闇',
+}, modes = { 'auto', 'english', 'japanese' }, titles = { 'Auto', 'English', 'Japanese' } };
+function names.mode()
+    local v = sc_settings.display_names;
+    return v == 'japanese' and 3 or v == 'english' and 2 or 1;
+end
+function names.wants()
+    local mode = names.mode();
+    if mode ~= 1 then return mode == 3; end
+    if names.auto == nil then
+        local ok, zone = pcall(function() return AshitaCore:GetResourceManager():GetString('zones.names', 230); end); if ok and type(zone) == 'string' and zone ~= '' then names.auto = zone:find('[\128-\255]') ~= nil; end
+    end
+    return names.auto;
+end
+voice_auto_japanese = function() return names.wants() == true; end
+function names.choose(v)
+    v = tostring(v or ''):lower();
+    if v == 'jp' or v == 'ja' then v = 'japanese'; elseif v == 'en' then v = 'english'; end
+    for _, mode in ipairs(names.modes) do
+        if mode == v then
+            sc_settings.display_names = mode;
+            save_settings();
+            return;
+        end
+    end
+    print('Display names: ' .. names.titles[names.mode()] .. ' (names auto | english | japanese)');
+end
+function names.begin_frame()
+    names.active = false;
+    if not names.wants() then return; end
+    if not names.tried then
+        names.tried = true;
+        local dir = (os.getenv('WINDIR') or 'C:\\Windows') .. '\\Fonts\\';
+        for _, file in ipairs({'YuGothM.ttc','YuGothR.ttc','meiryo.ttc','msgothic.ttc'}) do
+            local f = io.open(dir .. file, 'rb');
+            if f then
+                f:close();
+                local ok, font = pcall(imgui.AddFontFromFileTTF, dir .. file, 18);
+                if ok and font then names.font = font; return; end
+            end
+        end
+        print('Japanese display names unavailable: could not load Yu Gothic, Meiryo or MS Gothic.');
+    elseif names.font then
+        imgui.PushFont(names.font);
+        names.active = true;
+    end
+end
+function names.finish()
+    if names.active then imgui.PopFont(); names.active = false; end
+end
+function names.label(k)
+    return names.active and names.labels[k] or k;
+end
+function names.selector()
+    if imgui.BeginCombo('Display names##voice_names', names.titles[names.mode()]) then
+        for i, label in ipairs(names.titles) do
+            if imgui.Selectable(label .. '##voice_names_' .. i, names.mode() == i) then names.choose(names.modes[i]); end
+        end
+        imgui.EndCombo();
+    end
+end
+
+local voice_ui = require('voice_ui');
+local px = voice_ui.px;
+local sc_help = voice_ui.help;
+local sc_section = voice_ui.section;
 local sc_gui_page = 0;
 
-local function sc_help(text)
-    imgui.PushStyleColor(ImGuiCol_Text, {0.62, 0.68, 0.76, 1.0});
-    imgui.TextWrapped(text);
-    imgui.PopStyleColor(1);
+local SC_PRESET_NAMES = { 'Muted', 'Occasional', 'Balanced', 'Spammy' };
+local SC_SCOPE_NAMES = { 'Everyone', 'Party/Alliance', 'Self Only' };
+
+local function sc_draw_page(page, width)
+    if page == 0 then
+            names.selector();
+        sc_section('Quick start');
+        sc_help('Choose a preset and callout scope under Voice Setup. Use Audition to preview your recordings, then Save settings to keep your choices.');
+        sc_help('Text size and the on/off switch are in the menu on the left. Volume is at the bottom right.');
+        sc_section('Music integration');
+        sc_help('When ZoneMusic is installed, callouts send a ducking signal based on the recorded clip length. SCVoice also works on its own.');
+    elseif page == 1 then
+        sc_section('Voice preset');
+        imgui.SetNextItemWidth(-1);
+        if imgui.BeginCombo('##scpreset', SC_PRESET_NAMES[sc_config.voice_preset[1] + 1]) then
+            for i = 0, 3 do
+                if imgui.Selectable(SC_PRESET_NAMES[i+1], sc_config.voice_preset[1] == i) then
+                    sc_config.voice_preset[1] = i; sc_settings.voice_preset = i;
+                end
+            end
+            imgui.EndCombo();
+        end
+        local descriptions = {
+            'Muted disables automatic callouts. Audition remains available while the addon is enabled.',
+            'Occasional allows a 10% chance for each eligible automatic callout.',
+            'Balanced allows a 50% chance for each eligible automatic callout.',
+            'Spammy allows every eligible automatic callout. Magic Burst cooldowns still apply.',
+        };
+        sc_help(descriptions[sc_config.voice_preset[1] + 1]);
+        sc_section('Callout scope');
+        imgui.SetNextItemWidth(-1);
+        if imgui.BeginCombo('##scscope', SC_SCOPE_NAMES[sc_config.scope[1] + 1]) then
+            for i = 0, 2 do
+                if imgui.Selectable(SC_SCOPE_NAMES[i+1], sc_config.scope[1] == i) then
+                    sc_config.scope[1] = i; sc_settings.scope = i;
+                end
+            end
+            imgui.EndCombo();
+        end
+        sc_help('Everyone includes nearby actors. Party/Alliance limits callouts to active members. Self Only limits them to your own actions.');
+        sc_help('Magic Bursts keep their existing per-caster cooldown. Cosmic Elucidation retains its separate encounter callout.');
+    elseif page == 2 then
+        sc_section('Choose your callouts');
+        sc_help('Enable individual skillchains and special callouts. Turning one off also stops its current recording.');
+        if imgui.Button('All On', {px(140), px(28)}) then
+            for _, name in ipairs(sc_callout_names) do SetCalloutEnabled(name, true); end
+        end
+        imgui.SameLine();
+        if imgui.Button('All Off', {px(140), px(28)}) then
+            for _, name in ipairs(sc_callout_names) do SetCalloutEnabled(name, false); end
+        end
+        if imgui.Button('All Default##scvoice_all_default', {px(140), px(28)}) then
+            for _, name in ipairs(sc_callout_names) do SetCalloutVoice(name, 'default'); end
+        end
+        imgui.SameLine();
+        if imgui.Button('All English##scvoice_all_english', {px(140), px(28)}) then
+            for _, name in ipairs(sc_callout_names) do SetCalloutVoice(name, 'english'); end
+        end
+        imgui.SameLine();
+        if imgui.Button('All Japanese##scvoice_all_japanese', {px(140), px(28)}) then
+            for _, name in ipairs(sc_callout_names) do SetCalloutVoice(name, 'japanese'); end
+        end
+        sc_help('Voice: Default follows Display names. English or Japanese picks that recording set for one callout. Japanese clips live in sounds\\jp\\; missing ones play in English.');
+        imgui.Spacing();
+        for _, name in ipairs(sc_callout_names) do
+            local toggle = sc_config.callouts[name];
+            if imgui.Checkbox(names.label(name) .. '##sccallout_' .. name, toggle) then SetCalloutEnabled(name, toggle[1]); end
+            imgui.SameLine(px(300));
+            imgui.PushItemWidth(px(150));
+            if imgui.BeginCombo('##scvoice_' .. name, VOICE_TITLES[voice_choice_index(name)]) then
+                for i, title in ipairs(VOICE_TITLES) do
+                    if imgui.Selectable(title .. '##scvoice_' .. name .. '_' .. i, voice_choice_index(name) == i) then SetCalloutVoice(name, VOICE_CHOICES[i]); end
+                end
+                imgui.EndCombo();
+            end
+            imgui.PopItemWidth();
+        end
+        sc_help('Callout switches also apply to Audition. Preset and scope filters still control automatic playback. Save settings keeps these choices.');
+    else
+        sc_section('Audition recordings');
+        sc_help('Preview buttons bypass automatic preset and scope filters. Turn SCVoice on to hear them. Each skillchain preview selects a recorded variation.');
+        for _, group in ipairs({
+            {'Tier 1', {'Transfixion','Liquefaction','Scission','Reverberation','Detonation','Induration','Impaction','Compression'}},
+            {'Tier 2', {'Fusion','Fragmentation','Gravitation','Distortion'}},
+            {'Tier 3 / higher', {'Light','Darkness','Radiance','Umbra'}},
+        }) do
+            sc_section(group[1]);
+            local button_w = math.max(px(130), (width - px(10)) / 2);
+            for i, name in ipairs(group[2]) do
+                if imgui.Button(names.label(name), {button_w, px(28)}) then play_sc_variant(name); end
+                if i % 2 == 1 then imgui.SameLine(); end
+            end
+        end
+        sc_section('Special callouts');
+        if imgui.Button(names.label('Cosmic Elucidation'), {-1, px(28)}) then play_cosmic(); end
+        if imgui.Button(names.label('Magic Burst'), {-1, px(28)}) then play_magic_burst(); end
+    end
 end
 
-local function sc_section(label)
-    imgui.Spacing();
-    imgui.TextColored({0.94, 0.73, 0.43, 1.0}, label);
-    imgui.Separator();
-end
+local sc_window = {
+    id = 'scv',
+    name = 'SCVoice',
+    title = 'S C V O I C E',
+    subtitle = 'Skillchain callouts',
+    pages = { 'General', 'Voice Setup', 'Callouts', 'Audition' },
+    get_page = function() return sc_gui_page; end,
+    set_page = function(i) sc_gui_page = i; end,
+    draw_page = sc_draw_page,
+    enabled = function() return sc_config.enabled[1]; end,
+    set_enabled = function(on)
+        sc_config.enabled[1] = on;
+        sc_settings.enabled = on;
+        StopDisabledCallouts();
+    end,
+    ui_scale = function() return sc_settings.ui_scale or 100; end,
+    set_ui_scale = set_ui_scale,
+    ui_scale_limits = { min = UI_SCALE_MIN, max = UI_SCALE_MAX, step = UI_SCALE_STEP },
+    set_volume = function(v) sc_settings.volume = v * 10; end,
+    status = function()
+        return 'PRESET  ·  SCOPE', SC_PRESET_NAMES[sc_config.voice_preset[1] + 1]
+            .. '  ·  ' .. SC_SCOPE_NAMES[sc_config.scope[1] + 1];
+    end,
+    save = save_settings,
+};
 
 ashita.events.register('d3d_present', 'scvoice_tick', function()
     if not sc_config.is_open[1] then return; end
-    local preset_names = { 'Muted', 'Occasional', 'Balanced', 'Spammy' };
-    local scope_names = { 'Everyone', 'Party/Alliance', 'Self Only' };
-    local colors = {
-        { ImGuiCol_WindowBg, {0.065, 0.080, 0.105, 0.98} },
-        { ImGuiCol_ChildBg, {0.090, 0.110, 0.145, 1.0} },
-        { ImGuiCol_Border, {0.23, 0.28, 0.35, 0.75} },
-        { ImGuiCol_Text, {0.90, 0.93, 0.97, 1.0} },
-        { ImGuiCol_TitleBg, {0.10, 0.12, 0.16, 1.0} },
-        { ImGuiCol_TitleBgActive, {0.15, 0.19, 0.24, 1.0} },
-        { ImGuiCol_FrameBg, {0.13, 0.17, 0.22, 1.0} },
-        { ImGuiCol_FrameBgHovered, {0.19, 0.24, 0.31, 1.0} },
-        { ImGuiCol_FrameBgActive, {0.23, 0.29, 0.37, 1.0} },
-        { ImGuiCol_Button, {0.17, 0.22, 0.29, 1.0} },
-        { ImGuiCol_ButtonHovered, {0.26, 0.33, 0.43, 1.0} },
-        { ImGuiCol_ButtonActive, {0.33, 0.39, 0.47, 1.0} },
-        { ImGuiCol_Header, {0.25, 0.31, 0.40, 1.0} },
-        { ImGuiCol_HeaderHovered, {0.32, 0.39, 0.49, 1.0} },
-        { ImGuiCol_HeaderActive, {0.39, 0.45, 0.54, 1.0} },
-        { ImGuiCol_CheckMark, {0.94, 0.73, 0.43, 1.0} },
-        { ImGuiCol_SliderGrab, {0.79, 0.59, 0.32, 1.0} },
-        { ImGuiCol_SliderGrabActive, {0.98, 0.79, 0.48, 1.0} },
-    };
-    for _, color in ipairs(colors) do imgui.PushStyleColor(color[1], color[2]); end
-    imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, {16, 14});
-    imgui.PushStyleVar(ImGuiStyleVar_WindowRounding, 7);
-    imgui.PushStyleVar(ImGuiStyleVar_ChildRounding, 5);
-    imgui.PushStyleVar(ImGuiStyleVar_FrameRounding, 4);
-    imgui.PushStyleVar(ImGuiStyleVar_FramePadding, {9, 6});
-    imgui.PushStyleVar(ImGuiStyleVar_ItemSpacing, {10, 9});
-    imgui.SetNextWindowSizeConstraints({620, 460}, {1200, 1000});
-    imgui.SetNextWindowSize({700, 560}, ImGuiCond_FirstUseEver);
-    if imgui.Begin('SCVoice', sc_config.is_open, 0) then
-        imgui.TextColored({0.94, 0.73, 0.43, 1.0}, 'SCVOICE');
-        imgui.SameLine(); imgui.Text('Skillchain callouts');
-        sc_help('Choose who you hear, how often they speak, and which recordings to audition.');
-        imgui.Separator();
-
-        local available_w, available_h = imgui.GetContentRegionAvail();
-        local body_h = math.max(160, available_h - 76);
-        imgui.BeginChild('##sc_navigation', {156, body_h}, ImGuiChildFlags_Borders);
-        imgui.TextColored(sc_config.enabled[1] and {0.40,0.82,0.63,1.0} or {0.88,0.52,0.43,1.0}, sc_config.enabled[1] and 'ACTIVE' or 'PAUSED');
-        sc_help(preset_names[sc_config.voice_preset[1] + 1] .. '\n' .. scope_names[sc_config.scope[1] + 1]);
-        imgui.Spacing();
-        for i, label in ipairs({'General', 'Voice Setup', 'Callouts', 'Audition'}) do
-            local active = sc_gui_page == i - 1;
-            if active then
-                imgui.PushStyleColor(ImGuiCol_Button, {0.38,0.29,0.18,1.0});
-                imgui.PushStyleColor(ImGuiCol_Text, {1.0,0.82,0.55,1.0});
-            end
-            if imgui.Button(label, {-1, 34}) then sc_gui_page = i - 1; end
-            if active then imgui.PopStyleColor(2); end
-        end
-        imgui.Spacing(); imgui.Separator();
-        if imgui.Checkbox('Enabled', sc_config.enabled) then sc_settings.enabled = sc_config.enabled[1]; StopDisabledCallouts(); end
-        imgui.EndChild(); imgui.SameLine();
-
-        imgui.BeginChild('##sc_content', {0, body_h}, ImGuiChildFlags_Borders);
-        imgui.PushItemWidth(-1);
-        if sc_gui_page == 0 then
-            sc_section('Playback');
-            imgui.Text(string.format('Volume - %d%%', sc_config.volume[1]));
-            imgui.SetNextItemWidth(-1);
-            if imgui.SliderInt('##scvol', sc_config.volume, 0, 100) then sc_settings.volume = sc_config.volume[1] * 10; end
-            sc_help('Adjust the callout volume independently of your voice preset.');
-            sc_section('Music integration');
-            sc_help('When ZoneMusic is installed, callouts send a ducking signal based on the recorded clip length. SCVoice also works on its own.');
-            sc_section('Quick start');
-            sc_help('Choose a preset and callout scope under Voice Setup. Use Audition to preview your recordings, then Save Settings to keep your choices.');
-        elseif sc_gui_page == 1 then
-            sc_section('Voice preset');
-            imgui.SetNextItemWidth(-1);
-            if imgui.BeginCombo('##scpreset', preset_names[sc_config.voice_preset[1] + 1]) then
-                for i = 0, 3 do
-                    if imgui.Selectable(preset_names[i+1], sc_config.voice_preset[1] == i) then
-                        sc_config.voice_preset[1] = i; sc_settings.voice_preset = i;
-                    end
-                end
-                imgui.EndCombo();
-            end
-            local descriptions = {
-                'Muted disables automatic callouts. Audition remains available while the addon is enabled.',
-                'Occasional allows a 10% chance for each eligible automatic callout.',
-                'Balanced allows a 50% chance for each eligible automatic callout.',
-                'Spammy allows every eligible automatic callout. Magic Burst cooldowns still apply.',
-            };
-            sc_help(descriptions[sc_config.voice_preset[1] + 1]);
-            sc_section('Callout scope');
-            imgui.SetNextItemWidth(-1);
-            if imgui.BeginCombo('##scscope', scope_names[sc_config.scope[1] + 1]) then
-                for i = 0, 2 do
-                    if imgui.Selectable(scope_names[i+1], sc_config.scope[1] == i) then
-                        sc_config.scope[1] = i; sc_settings.scope = i;
-                    end
-                end
-                imgui.EndCombo();
-            end
-            sc_help('Everyone includes nearby actors. Party/Alliance limits callouts to active members. Self Only limits them to your own actions.');
-            sc_help('Magic Bursts keep their existing per-caster cooldown. Cosmic Elucidation retains its separate encounter callout.');
-        elseif sc_gui_page == 2 then
-            sc_section('Choose your callouts');
-            sc_help('Enable individual skillchains and special callouts. Turning one off also stops its current recording.');
-            if imgui.Button('All On', {140, 32}) then
-                for _, name in ipairs(sc_callout_names) do SetCalloutEnabled(name, true); end
-            end
-            imgui.SameLine();
-            if imgui.Button('All Off', {140, 32}) then
-                for _, name in ipairs(sc_callout_names) do SetCalloutEnabled(name, false); end
-            end
-            imgui.Separator();
-            for _, name in ipairs(sc_callout_names) do
-                local toggle = sc_config.callouts[name];
-                if imgui.Checkbox(name .. '##sccallout', toggle) then SetCalloutEnabled(name, toggle[1]); end
-            end
-            sc_help('Callout switches also apply to Audition. Preset and scope filters still control automatic playback. Save Settings keeps these choices.');
-        else
-            sc_section('Audition recordings');
-            sc_help('Preview buttons bypass automatic preset and scope filters. Enable SCVoice to hear them. Each skillchain preview selects a recorded variation.');
-            for _, group in ipairs({
-                {'Tier 1', {'Transfixion','Liquefaction','Scission','Reverberation','Detonation','Induration','Impaction','Compression'}},
-                {'Tier 2', {'Fusion','Fragmentation','Gravitation','Distortion'}},
-                {'Tier 3 / higher', {'Light','Darkness','Radiance','Umbra'}},
-            }) do
-                sc_section(group[1]);
-                local width = imgui.GetContentRegionAvail();
-                local button_w = math.max(130, (width - 10) / 2);
-                for i, name in ipairs(group[2]) do
-                    if imgui.Button(name, {button_w, 32}) then play_sc_variant(name); end
-                    if i % 2 == 1 then imgui.SameLine(); end
-                end
-            end
-            sc_section('Special callouts');
-            if imgui.Button('Cosmic Elucidation', {-1, 32}) then play_single('sc_cosmic_elucidation.mp3', 3.5); end
-            if imgui.Button('Magic Burst', {-1, 32}) then play_magic_burst(); end
-        end
-        imgui.PopItemWidth();
-        imgui.EndChild();
-        imgui.Spacing();
-        if imgui.Button('Save Settings', {156, 32}) then save_settings(); end
-        imgui.SameLine();
-        if imgui.Button('Close', {90, 32}) then sc_config.is_open[1] = false; end
-        sc_help('Changes apply immediately. Save keeps them for your next session.');
-    end
-    imgui.End();
-    imgui.PopStyleVar(6);
-    imgui.PopStyleColor(#colors);
+    -- Settings can be reloaded, so hand over the current tables each frame.
+    sc_window.is_open = sc_config.is_open;
+    sc_window.volume = sc_config.volume;
+    names.begin_frame();
+    voice_ui.render(sc_window);
+    names.finish();
 end);
 
 -- ============================================================
@@ -730,8 +931,27 @@ end);
 ashita.events.register('command', 'scvoice_cmd', function(e)
     local args = e.command:args();
     if #args > 0 and (args[1] == '/scvoice' or args[1] == '/sc') then
-        sc_config.is_open[1] = not sc_config.is_open[1];
         e.blocked = true;
+        -- Window text size: /sc textsize [80-200 | + | - | reset]
+        if args[2] and args[2]:lower() == 'names' then names.choose(args[3]); return; end
+        if #args > 1 and args[2]:lower() == 'textsize' then
+            local cur = sc_settings.ui_scale or 100;
+            local want = args[3];
+            if want == '+' or want == 'up' then
+                cur = cur + UI_SCALE_STEP;
+            elseif want == '-' or want == 'down' then
+                cur = cur - UI_SCALE_STEP;
+            elseif want == 'reset' then
+                cur = 100;
+            elseif tonumber(want) ~= nil then
+                cur = tonumber(want);
+            end
+            local v = set_ui_scale(cur);
+            print(chat.header('SCVoice'):append(chat.message(string.format(
+                'Window text size: %d%% (allowed %d-%d)', v, UI_SCALE_MIN, UI_SCALE_MAX))));
+            return;
+        end
+        sc_config.is_open[1] = not sc_config.is_open[1];
     end
 end);
 
