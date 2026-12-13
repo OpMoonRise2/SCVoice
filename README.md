@@ -2,6 +2,18 @@
 
 ## Download
 
+## Editions
+
+This branch is the **Windower 4** edition. Download the addon ZIP from [Releases](https://github.com/OpMoonRise2/SCVoice/releases), not the source code archive.
+
+| Edition | Branch | Install into |
+| --- | --- | --- |
+| Ashita v4 | [`main`](https://github.com/OpMoonRise2/SCVoice/tree/main) | `<Ashita>\addons\scvoice\` |
+| VanaCore (CatsEyeXI) | [`vanacore`](https://github.com/OpMoonRise2/SCVoice/tree/vanacore) | `<VanaCore>\addons\ashita\scvoice\` |
+| Windower 4 | [`windower4`](https://github.com/OpMoonRise2/SCVoice/tree/windower4) | `<Windower>\addons\scvoice\` |
+
+**Voices:** English recordings in `sounds\`, Japanese in `sounds\jp\`. Voice language follows Display names (Auto / English / Japanese); each callout can be set to Default, English or Japanese on its own. A missing Japanese clip plays in English. Every numbered take (`sc_<name>N.mp3`, `magic_burstN.mp3`, `sc_cosmic_elucidationN.mp3`) is used, at random, with no back-to-back repeats.
+
 **[Download SCVoice-1.4-addon.zip from GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest).** GitHub is the only download location for the addon. The release ZIP contains the addon code and documentation, and it extracts straight into your Ashita folder.
 
 The voice recordings are optional and separate. The [SCVoice Sound Pack on Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/40) contains audio only, with no addon code. You may instead supply your own recordings using the filenames below. Missing recordings cannot play.
