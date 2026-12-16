@@ -1,4 +1,4 @@
-# SCVoice 1.4
+# SCVoice 1.5
 
 ## Download
 
@@ -14,11 +14,21 @@ This branch is the **Ashita v4** edition. Download the addon ZIP from [Releases]
 
 **Voices:** English recordings in `sounds\`, Japanese in `sounds\jp\`. Voice language follows Display names (Auto / English / Japanese); each callout can be set to Default, English or Japanese on its own. A missing Japanese clip plays in English. Every numbered take (`sc_<name>N.mp3`, `magic_burstN.mp3`, `sc_cosmic_elucidationN.mp3`) is used, at random, with no back-to-back repeats.
 
-**[Download SCVoice-1.4-addon.zip from GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest).** GitHub is the only download location for the addon. The release ZIP contains the addon code and documentation, and it extracts straight into your Ashita folder.
+**[Download SCVoice-1.5-ashita-addon.zip from GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest).** GitHub is the only download location for the addon. The release ZIP contains the addon code and documentation, and it extracts straight into your Ashita folder.
 
 The voice recordings are optional and separate. The [SCVoice Sound Pack on Nexus Mods](https://www.nexusmods.com/finalfantasy11/mods/40) contains audio only, with no addon code. You may instead supply your own recordings using the filenames below. Missing recordings cannot play.
 
 Skillchain and Magic Burst voice callouts for Ashita v4, with selectable frequency, scope filters, volume control and in-menu previews.
+
+## New in 1.5
+
+SCVoice 1.5 was tested in live gameplay on English and Japanese clients.
+
+- **Japanese and English voices.** English recordings go in `sounds\`, Japanese in `sounds\jp\`. Voice language follows Display names (Auto / English / Japanese), and each callout can be set to Default, English or Japanese on its own (Callouts page).
+- **Every recorded take is used.** Any number of `sc_<name>N.mp3`, `magic_burstN.mp3` and `sc_cosmic_elucidationN.mp3` files are picked at random, with no back-to-back repeats.
+- A missing Japanese clip plays in English.
+
+Audio isn't included in the release ZIP. Keep your existing `sounds` folder and settings when you update.
 
 ## New in 1.4
 
@@ -45,7 +55,7 @@ The redesigned navy-and-gold GUI matches BeastVoice, with a resizable window, wr
 
 Requires Ashita v4 on Windows. The addon uses Ashita's bundled common, chat, FFI, ImGui and settings modules, plus the Windows MCI audio player.
 
-1. Download `SCVoice-1.4-addon.zip` from [GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest) and extract it into your Ashita folder. It creates `addons/scvoice/`.
+1. Download `SCVoice-1.5-ashita-addon.zip` from [GitHub Releases](https://github.com/OpMoonRise2/SCVoice/releases/latest) and extract it into your Ashita folder. It creates `addons/scvoice/`.
 2. Optional: extract the SCVoice Sound Pack from Nexus Mods into your Ashita folder. It adds the 37 MP3 recordings under `addons/scvoice/sounds/`. You can supply your own recordings there instead.
 3. Run `/addon load scvoice`. Open the settings window with `/sc` or `/scvoice`.
 4. Choose your volume, preset and callout scope, then click **Save Settings**.
@@ -64,7 +74,7 @@ Use MP3 files. The duration estimate assumes constant bitrate; the supplied reco
 
 The current parser reads the configured skillchain property from closing weapon-skill action packets. Magic Burst and Cosmic Elucidation follow separate message paths. It does not provide a general parser for every possible spell-created chain or multi-target action.
 
-A new skillchain replaces the previous skillchain callout. Magic Burst and Cosmic Elucidation use separate sound slots. Numbered variants are randomly selected; a no-repeat cycle is not implemented. Test buttons bypass the preset rate gate, but still require the addon to be enabled.
+A new skillchain replaces the previous skillchain callout. Magic Burst and Cosmic Elucidation use separate sound slots. Numbered takes are picked at random, with no back-to-back repeats. Test buttons bypass the preset rate gate, but still require the addon to be enabled.
 
 ## How it works
 
