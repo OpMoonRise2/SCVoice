@@ -64,9 +64,11 @@ For an update, preserve your existing addon folder outside the install and retai
 
 ## Adding recordings
 
-Skillchain files use `sc_<lowercase_name><number>.mp3`, such as `sc_light1.mp3` and `sc_light2.mp3`. Each configured chain has an explicit `count` in `SC_DATA`; update that count when adding more numbered variants.
+Skillchain files use `sc_<lowercase_name><number>.mp3`, such as `sc_light1.mp3` and `sc_light2.mp3`. SCVoice finds numbered takes on its own. To add one, drop the next number into the folder (for example `sc_light3.mp3`). You don't need to change any code. The `count` in `SC_DATA` is only used when no numbered files are found.
 
-Magic Burst files use `magic_burst1.mp3`, `magic_burst2.mp3`, and so on. Numbered variants must be consecutive starting at 1; discovery stops at the first missing number. With none present, the addon uses `magic_burst.mp3`. Cosmic Elucidation uses `sc_cosmic_elucidation.mp3`.
+Magic Burst files use `magic_burst1.mp3`, `magic_burst2.mp3`, and so on. Cosmic Elucidation files use `sc_cosmic_elucidation1.mp3`, `sc_cosmic_elucidation2.mp3`, and so on. With no numbered files, the addon plays `magic_burst.mp3` or `sc_cosmic_elucidation.mp3`.
+
+For every callout, numbers must run in order starting at 1. The search stops at the first missing number, so with only `sc_light1.mp3` and `sc_light3.mp3`, take 3 never plays. Japanese takes go in `sounds\jp\` with the same names. If `sounds\jp\` has no numbered takes for a callout, SCVoice counts the English ones instead.
 
 Use MP3 files. The duration estimate assumes constant bitrate; the supplied recordings are checked separately in the prepared asset package. Source-only users must supply the corresponding voice assets before callouts can be heard.
 
