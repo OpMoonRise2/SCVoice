@@ -27,6 +27,10 @@ SCVoice 1.5 was tested in live gameplay on English and Japanese clients.
 - **Japanese and English voices.** English recordings go in `sounds\`, Japanese in `sounds\jp\`. Voice language follows Display names (Auto / English / Japanese), and each callout can be set to Default, English or Japanese on its own (Callouts page).
 - **Every recorded take is used.** Any number of `sc_<name>N.mp3`, `magic_burstN.mp3` and `sc_cosmic_elucidationN.mp3` files are picked at random, with no back-to-back repeats.
 - A missing Japanese clip plays in English.
+- **Skillchains find their own takes.** Extra numbered skillchain takes are picked up the same way Magic Burst and Cosmic Elucidation takes are. See Adding recordings.
+- **Works in any install folder.** SCVoice looks for `sounds\` next to `scvoice.lua`, so it also runs from `addons\ashita\scvoice\`.
+- **Text size.** Set the window text from 80% to 200% on the General page or with `/sc textsize`. It's saved per character.
+- **Clearer playback errors.** If a clip can't be opened, SCVoice says so once in chat and doesn't duck ZoneMusic.
 
 Audio isn't included in the release ZIP. Keep your existing `sounds` folder and settings when you update.
 
@@ -84,8 +88,8 @@ SCVoice only plays recordings for results the game already reports. It does not 
 
 - **Packets.** It reads incoming `0x028` (action) packets. A closing weapon skill's skillchain property selects the skillchain callout. Message 252 (Magic Burst) and message 302 (Cosmic Elucidation) select those callouts. These are the same results the chat log prints. The scope filter (Everyone, Party/Alliance, Self Only) uses your party list from Ashita's memory manager. It sends no packets, injects none, and never blocks or modifies one.
 - **Timing.** A callout plays after the skillchain or burst has already happened. It never predicts or times a skillchain or burst window.
-- **Audio and files.** Playback uses the Windows MCI player (`winmm.dll`). It writes its settings and `voice_duck_signal.txt` (optional ZoneMusic ducking), and reads recordings from `sounds/`.
-- **Commands.** `/sc` and `/scvoice` toggle the GUI; the handler blocks only the addon's own slash commands.
+- **Audio and files.** Playback uses the Windows MCI player (`winmm.dll`). It writes its settings. For optional ZoneMusic ducking, `voice_duck.lua` writes `voice_duck_signal.txt` and `voice_duck_v2_scvoice_<process id>.txt` in Ashita's `addons` folder. It reads recordings from `sounds/` and `sounds/jp/`.
+- **Commands.** `/sc` and `/scvoice` toggle the GUI. `/sc textsize <80-200 | + | - | reset>` sets the window text size. `/sc names <auto | english | japanese>` sets Display names. The handler blocks only the addon's own slash commands.
 
 It queues no game commands, creates no macros and automates nothing.
 
