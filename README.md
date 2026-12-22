@@ -98,3 +98,7 @@ It queues no game commands, creates no macros and automates nothing.
 Original author: **MoonRise (Eldorin)**. Author credit is retained. This preparation does not assign a new license or change the runtime version.
 
 See `MAINTENANCE.md` for source responsibilities and verification requirements. Personal configuration, runtime signals, backups and local recording paths are excluded from this repository.
+
+## License
+
+The addon code is under the MIT License. See LICENSE. The license does not cover voice recordings, DAT files or game audio. This replaces earlier notes in this repository that said no license was granted for the code.
